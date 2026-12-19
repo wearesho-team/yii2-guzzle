@@ -11,6 +11,8 @@ use yii\di;
 /**
  * Class Bootstrap
  * @package Wearesho\Yii\Guzzle
+ * @phpstan-import-type MaskFields from LogOptions
+ * @psalm-import-type MaskFields from LogOptions
  */
 class Bootstrap extends base\BaseObject implements base\BootstrapInterface
 {
@@ -35,6 +37,9 @@ class Bootstrap extends base\BaseObject implements base\BootstrapInterface
      * @var array
      */
     public array $config = [];
+
+    /** @var MaskFields Default field masks applied to every logged exchange. */
+    public array $maskFields = [];
 
     /**
      * Repository configuration
@@ -70,7 +75,7 @@ class Bootstrap extends base\BaseObject implements base\BootstrapInterface
         $repository = di\Instance::ensure($this->repository, Log\RepositoryInterface::class);
         \Yii::$container->setSingleton(Log\RepositoryInterface::class, $repository);
 
-        $middleware = new Log\Middleware($repository, $this->exclude);
+        $middleware = new Log\Middleware($repository, $this->exclude, $this->maskFields);
         \Yii::$container->setSingleton(Log\Middleware::class, fn() => $middleware);
 
         $handlerStack = GuzzleHttp\HandlerStack::create();

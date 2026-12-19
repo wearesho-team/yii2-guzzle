@@ -46,6 +46,81 @@ return [
 Note: for not UTF-8 request or response body (for example, files)
 `(invalid UTF-8 bytes)` will be saved.
 
+### Mask fields in HTTP logs
+
+Configure common masks with `maskFields` in the same bootstrap configuration
+that registers the logging middleware.
+
+```php
+use Wearesho\Yii\Guzzle\Bootstrap;
+
+return [
+    'bootstrap' => [
+        'http-log' => [
+            'class' => Bootstrap::class,
+            'maskFields' => [
+                'request' => ['headers' => ['X-Example-Reader'], 'query' => ['invite']],
+                'response' => ['headers' => ['Set-Cookie']],
+            ],
+        ],
+    ],
+];
+```
+
+Add rules for one operation using `LogOptions::MASK_FIELDS`. To supply shared
+defaults to an SDK that accepts a preconfigured Guzzle client, pass the same
+`maskFields` array to `Log\Middleware` on that client's handler stack.
+
+```php
+use GuzzleHttp\RequestOptions;
+use Wearesho\Yii\Guzzle\LogOptions;
+
+$client->request('POST', 'https://example.org/books', [
+    RequestOptions::JSON => [
+        'bookId' => 42,
+        'reviewer' => ['email' => 'reader@example.org'],
+    ],
+    LogOptions::MASK_FIELDS => [
+        'request' => ['json' => ['/reviewer/email']],
+        'response' => ['json' => ['/notes/*/privateText']],
+    ],
+]);
+```
+
+Both configurations accept the [`MaskFields` array shape](./src/LogOptions.php).
+The `request` and `response` sections are optional. Both support `headers`,
+`json`, and `form` for URL-encoded bodies. Requests also support `query`.
+Each field takes a list of strings. An empty list adds no rules. Unknown keys,
+invalid lists, and malformed JSON paths raise an `InvalidArgumentException`
+before transport.
+
+- Header names are case-insensitive. Query and form names are case-sensitive
+  and matched after URL decoding. Use the full decoded name, such as
+  `reviewers[]`. Every occurrence of a matched name is masked.
+- JSON paths start with `/` and use slash-separated key names or zero-based
+  array indexes. A `*` segment matches each element of an array. Escape
+  literal `~`, `/`, and `*` as `~0`, `~1`, and `~2` respectively.
+  For example, `/settings/a~1b` addresses the key `a/b` in `settings`.
+- If a message has both `json` and `form` rules, its media type selects the
+  parser. Use `application/json` or a `+json` type for JSON, or
+  `application/x-www-form-urlencoded` for form data.
+- Either section can supply a `callback` for custom body formats or dynamic
+  names. It receives the body string and the lowercase media type without
+  parameters, or an empty string when `Content-Type` is absent, and returns
+  the string to log. Default callbacks run before request-option callbacks.
+  Built-in body rules then run on the result.
+
+The middleware writes `[masked]` for selected values before handing copies
+to the repository. Synchronous and queue repositories use the same copies.
+If a body cannot be read safely or parsed by the selected format or callback,
+the entire logged body is replaced with `[masked]`. A masked exchange uses
+this fallback for non-seekable streams to avoid consuming them. The server
+and caller receive the original messages. The repository receives the original
+exception on failure. The built-in repositories store only its type and
+selected trace fields. Custom repositories can use the masked request and
+response arguments for message data, since an exception may contain original
+messages or other raw details.
+
 ### Log using Queue
 Sometimes it is not possible to use synchronous saving of query logs
 when the query was executed during an initiated database transaction. 
